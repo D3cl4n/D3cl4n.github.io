@@ -104,7 +104,7 @@
     <h3>4. Circuit Structure</h3>
 
     <p>
-        The example circuit is shown below. There are three advice columns \(A, B, C\), one fixed column \(F\), and one instance column \(I\). The columns are indexed using \(j\), starting with \(j=0\) for the \(A\) column. Because the circuit is proving knowledge of a witness that satisfies the Fibonacci sequence, we need to define gates and constraints for the computation. The gate is simply \(C(X) = A(X) + B(X)\) and it is activated based on the selector value \(S(X)\) in column \(Q\). The associated constraint for the Fibonacci gate on each row is \(G_{0}(X) = S(X)\cdot(C(X) - (A(X) + B(X)))\). If the constraint evaluates to \(0\) on the row then the constraint holds.
+        The example circuit is shown below. There are three advice columns \(A, B, C\), one fixed column \(F\), and one instance column \(I\). The columns are indexed using \(j\), starting with \(j=0\) for the \(A\) column. Because the circuit is proving knowledge of a witness that satisfies the Fibonacci sequence, we need to define gates and constraints for the computation. The gate is simply \(C(X) = A(X) + B(X)\) and it is activated based on the selector value \(S(X)\) in column \(S\). The associated constraint for the Fibonacci gate on each row is \(G_{0}(X) = S(X)\cdot(C(X) - (A(X) + B(X)))\). If the constraint evaluates to \(0\) on the row then the constraint holds.
     </p>
 
     <div class="table-wrap">
