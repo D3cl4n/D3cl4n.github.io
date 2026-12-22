@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Understanding the Halo2 Permutation Argument</title>
+
+    <!-- KaTeX CSS -->
+    <link rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.css"
+        integrity="sha384-WwGtaC6ywCHxA5cstpj/3+xIZvTez8dq2IcBQaXRkenHZ7FVVq1ZROtURwfbtTlG"
+        crossorigin="anonymous">
+
+    <!-- KaTeX JavaScript -->
+    <script defer
+        src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/katex.min.js"
+        integrity="sha384-a1WQdjRj162i159OYq041X6I4K8NenkrI09LlPmiHg0YOb7CR+wJOraXwK9abpnE"
+        crossorigin="anonymous">
+    </script>
+
+    <!-- KaTeX Auto-render extension -->
+    <script defer
+        src="https://cdn.jsdelivr.net/npm/katex@0.19.1/dist/contrib/auto-render.min.js"
+        integrity="sha384-bjyGPfbij8/NDKJhSGZNP/khQVgtHUE5exjm4Ydllo42FwIgYsdLO2lXGmRBf5Mz"
+        crossorigin="anonymous"
+        onload="renderMathInElement(document.body, {
+            delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '\\(', right: '\\)', display: false},
+                {left: '\\[', right: '\\]', display: true}
+            ],
+            throwOnError: false
+        });">
+    </script>
+
+    <style>
+        .byline {
+            color: #555;
+            margin-top: 0;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            margin: 20px 0;
+        }
+
+        table {
+            border-collapse: collapse;
+            margin: 0 auto;
+        }
+
+        th, td {
+            border: 1px solid #444;
+            padding: 4px 12px;
+            text-align: center;
+        }
+
+        td.left, th.left {
+            text-align: left;
+        }
+
+        td.right, th.right {
+            text-align: right;
+        }
+
+        .katex-display {
+            overflow-x: auto;
+            overflow-y: hidden;
+        }
+
+        .footnotes {
+            font-size: 0.9em;
+        }
+    </style>
+
+</head>
+
+<body style="font-family: Arial, sans-serif; margin: 40px; line-height: 1.6;">
+
+    <h1>Understanding the Halo2 Permutation Argument</h1>
+    <p class="byline">Declan Murphy · December 2026</p>
+
+    <hr>
+
+    <h3>1. Introduction</h3>
+
+    <p>
+        The Halo2 proving system uses copy constraints to ensure equality between cell values. These copy constraints can enforce equality between cells in the same column, or in different columns. The constraints can also be formed between cells at different rows of the execution trace. This article gives an end-to-end explanation of how Halo2's <em>permutation argument</em> works and how it is used to ensure equality between cells in cycles.
+    </p>
+
+    <h3>2. Permutation Argument Idea</h3>
+
+    <p>
+        To prove that certain cells are equal, Halo2 creates cycles. Each cycle contains the cells whose values are copy constrained and a permutation \(\sigma\) that maps each cell to the next cell in its cycle. To facilitate this permutation, every cell in a permuted column is given a unique label \(\delta^{j} \cdot \omega^{i}\) where \(j\) is the column index and \(i\) is the index into the steps of the execution trace. If the multiset of cell values \(v\) and label pairs \((v, \delta^{j} \cdot \omega^{i})\) is equal to the multiset of cell values and \(\sigma\)-labels, then the copy constraints hold. In this article we give an end-to-end example of how Halo2 accomplishes this argument efficiently, showing all steps performed by both the prover and the verifier.
+    </p>
+
+    <h3>3. Setup</h3>
+
+    <p>
+        The following example will run over the toy field \(\mathbb{F}_{29}\). The example Halo2 PLONKish circuit will prove knowledge of the Fibonacci sequence up to the public value \(8\). The Fibonacci sequence will start at fixed values \(a=1, b=1\) which are public and stored in a fixed column. The circuit will use 4 rows, with an evaluation domain \(\Omega = \{1, \omega, \omega^{2}, \omega^{3}\}\) formed by a primitive \(4\)th root of unity \(\omega\). This is a trivial example and the circuit is not secure since a small field makes challenge points guessable, however it is sufficient for gaining an understanding of the permutation argument.
+    </p>
+
+    <h3>4. Circuit Structure</h3>
+
+    <p>
+        The example circuit is shown below. There are three advice columns \(A, B, C\), one fixed column \(F\), and one instance column \(I\). The columns are indexed using \(j\), starting with \(j=0\) for the \(A\) column. Because the circuit is proving knowledge of a witness that satisfies the Fibonacci sequence, we need to define gates and constraints for the computation. The gate is simply \(C(X) = A(X) + B(X)\) and it is activated based on the selector value \(S(X)\) in column \(Q\). The associated constraint for the Fibonacci gate on each row is \(G_{0}(X) = S(X)\cdot(C(X) - (A(X) + B(X)))\). If the constraint evaluates to \(0\) on the row then the constraint holds.
+    </p>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th class="left">Row</th><th>A</th><th>B</th><th>C</th><th>F</th><th>I</th><th class="right">S</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td class="left">1</td><td>1</td><td>1</td><td>2</td><td>1</td><td>8</td><td class="right">1</td></tr>
+                <tr><td class="left">\(\omega\)</td><td>1</td><td>2</td><td>3</td><td>1</td><td>0</td><td class="right">1</td></tr>
+                <tr><td class="left">\(\omega^{2}\)</td><td>2</td><td>3</td><td>5</td><td>0</td><td>0</td><td class="right">1</td></tr>
+                <tr><td class="left">\(\omega^{3}\)</td><td>3</td><td>5</td><td>8</td><td>0</td><td>0</td><td class="right">1</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p>
+        However, we also need to consider constraints that enforce equality between cells across multiple rows. Without these copy constraints, a malicious prover could produce a forged witness that satisfies the constraints on each row, but does not preserve the valid computation trace. An example of a forged circuit structure is below.
+    </p>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th class="left">Row</th><th>A</th><th>B</th><th>C</th><th>F</th><th>I</th><th class="right">S</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td class="left">1</td><td>1</td><td>1</td><td>2</td><td>1</td><td>8</td><td class="right">1</td></tr>
+                <tr><td class="left">\(\omega\)</td><td>13</td><td>26</td><td>10</td><td>1</td><td>0</td><td class="right">1</td></tr>
+                <tr><td class="left">\(\omega^{2}\)</td><td>3</td><td>3</td><td>6</td><td>0</td><td>0</td><td class="right">1</td></tr>
+                <tr><td class="left">\(\omega^{3}\)</td><td>7</td><td>1</td><td>8</td><td>0</td><td>0</td><td class="right">1</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p>
+        Because the witness satisfies the constraint \(G_{0}(X)\) on every row, and the circuit ends at the correct public input \(8\), the verifier will accept the proof with the invalid trace. This is the worst possible situation for a proving system and we must use copy constraints to ensure equality between cell values across multiple rows.
+    </p>
+
+    <h3>5. The Permutation Argument</h3>
+
+    <p>
+        Given the unique cell identifiers, we can construct cycles of cells that must hold the same value. The cycles are as follows:
+    </p>
+
+    $$\{A_{0}, F_{0}\},
+    \{B_{0}, F_{1}, A_{1}\},
+    \{C_{0}, B_{1}, A_{2}\},
+    \{C_{1}, B_{2}, A_{3}\},
+    \{C_{2}, B_{3}\},
+    \{C_{3}, I_{0}\} .$$
+
+    <p>
+        By using these cycles we can create polynomials \(\sigma_{A}(X)\), \(\sigma_{B}(X)\), \(\sigma_{C}(X)\), \(\sigma_{F}(X)\), \(\sigma_{I}(X)\) that interpolate between the points on the evaluation domain and the \(\sigma\)-labels of each cell. The \(\sigma\)-label for a cell is the identifier of the next cell in its cycle (of the form \(\delta^{j}\cdot\omega^{i}\)). If a cell is not copy constrained, but belongs to a column that participates in the permutation argument, then its \(\sigma\)-label is its own label. Using this methodology and \(\delta=2, \omega=12\), we can construct the following table:
+    </p>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>cell(j, i)</th>
+                    <th>Value v</th>
+                    <th>Label \(\delta^{j}\cdot\omega^{i}\)</th>
+                    <th>\(\sigma\)-label</th>
+                    <th>Permuted Partner</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>(0, 0)</td><td>1</td><td>\(\delta^{0}\cdot\omega^{0} = 1\)</td><td>\(8\)</td><td>\((3, 0)\)</td></tr>
+                <tr><td>(0, 1)</td><td>1</td><td>\(\delta^{0}\cdot\omega^{1} = 12\)</td><td>\(2\)</td><td>\((1, 0)\)</td></tr>
+                <tr><td>(0, 2)</td><td>2</td><td>\(\delta^{0}\cdot\omega^{2} = 28\)</td><td>\(24\)</td><td>\((1, 1)\)</td></tr>
+                <tr><td>(0, 3)</td><td>3</td><td>\(\delta^{0}\cdot\omega^{3} = 17\)</td><td>\(27\)</td><td>\((1, 2)\)</td></tr>
+                <tr><td>(1, 0)</td><td>1</td><td>\(\delta^{1}\cdot\omega^{0} = 2\)</td><td>\(9\)</td><td>\((3, 1)\)</td></tr>
+                <tr><td>(1, 1)</td><td>2</td><td>\(\delta^{1}\cdot\omega^{1} = 24\)</td><td>\(4\)</td><td>\((2, 0)\)</td></tr>
+                <tr><td>(1, 2)</td><td>3</td><td>\(\delta^{1}\cdot\omega^{2} = 27\)</td><td>\(19\)</td><td>\((2, 1)\)</td></tr>
+                <tr><td>(1, 3)</td><td>5</td><td>\(\delta^{1}\cdot\omega^{3} = 5\)</td><td>\(25\)</td><td>\((2, 2)\)</td></tr>
+                <tr><td>(2, 0)</td><td>2</td><td>\(\delta^{2}\cdot\omega^{0} = 4\)</td><td>\(28\)</td><td>\((0, 2)\)</td></tr>
+                <tr><td>(2, 1)</td><td>3</td><td>\(\delta^{2}\cdot\omega^{1} = 19\)</td><td>\(17\)</td><td>\((0, 3)\)</td></tr>
+                <tr><td>(2, 2)</td><td>5</td><td>\(\delta^{2}\cdot\omega^{2} = 25\)</td><td>\(5\)</td><td>\((1, 3)\)</td></tr>
+                <tr><td>(2, 3)</td><td>8</td><td>\(\delta^{2}\cdot\omega^{3} = 10\)</td><td>\(16\)</td><td>\((4, 0)\)</td></tr>
+                <tr><td>(3, 0)</td><td>1</td><td>\(\delta^{3}\cdot\omega^{0} = 8\)</td><td>\(1\)</td><td>\((0, 0)\)</td></tr>
+                <tr><td>(3, 1)</td><td>1</td><td>\(\delta^{3}\cdot\omega^{1} = 9\)</td><td>\(12\)</td><td>\((0, 1)\)</td></tr>
+                <tr><td>(3, 2)</td><td>0</td><td>\(\delta^{3}\cdot\omega^{2} = 21\)</td><td>\(21\)</td><td>\((3, 2)\)</td></tr>
+                <tr><td>(3, 3)</td><td>0</td><td>\(\delta^{3}\cdot\omega^{3} = 20\)</td><td>\(20\)</td><td>\((3, 3)\)</td></tr>
+                <tr><td>(4, 0)</td><td>8</td><td>\(\delta^{4}\cdot\omega^{0} = 16\)</td><td>\(10\)</td><td>\((2, 3)\)</td></tr>
+                <tr><td>(4, 1)</td><td>0</td><td>\(\delta^{4}\cdot\omega^{1} = 18\)</td><td>\(18\)</td><td>\((4, 1)\)</td></tr>
+                <tr><td>(4, 2)</td><td>0</td><td>\(\delta^{4}\cdot\omega^{2} = 13\)</td><td>\(13\)</td><td>\((4, 2)\)</td></tr>
+                <tr><td>(4, 3)</td><td>0</td><td>\(\delta^{4}\cdot\omega^{3} = 11\)</td><td>\(11\)</td><td>\((4, 3)\)</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p>
+        Once all the \(\sigma\)-labels are determined, the prover takes two challenge points \(\beta\) and \(\gamma\) from the verifier to compute the grand product. In this example we will take \(\beta=2\) and \(\gamma=2\). The verifier supplies these challenge points <em>after</em> the prover commits to the advice columns \(A, B, C\). Because the PCS is binding, this sequencing prevents the prover from manipulating polynomials after learning the challenge points. The verifier knows that \(I = [8, 0, 0, 0]\) since the instance column is public input. The verifier also knows \(F = [1, 1, 0, 0]\) and the permutation polynomials from the verifying key.
+    </p>
+
+    <p>
+        The prover uses \(\beta\) and \(\gamma\) to construct the \(\textit{grand product}\) \(Z\).
+    </p>
+
+    $$Z_{0} = 1, \qquad Z_{i+1} = Z_{i} \cdot \prod_{j}\frac{v_{j}(\omega^{i})+\beta\cdot(\delta^{j}\cdot\omega^{i})+\gamma}{v_{j}(\omega^{i})+\beta\cdot \sigma_{j}(\omega^{i})+\gamma}$$
+
+    <p>
+        The grand product returns \(Z_{n} = 1\) when the numerator and denominator agree and telescope to \(1\). Using the values \(\beta=2, \gamma=2\) the prover computes numerator products \(N_{i}\) and denominator products \(D_{i}\), which we can represent with the table below:
+    </p>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Column</th>
+                    <th>\(\textbf{N}_{0}\)</th><th>\(\textbf{N}_{1}\)</th>
+                    <th>\(\textbf{N}_{2}\)</th><th>\(\textbf{N}_{3}\)</th><th>\(\textbf{D}_{0}\)</th>
+                    <th>\(\textbf{D}_{1}\)</th><th>\(\textbf{D}_{2}\)</th><th>\(\textbf{D}_{3}\)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>\(A\)</td><td>5</td><td>27</td><td>2</td><td>10</td><td>19</td><td>7</td><td>23</td><td>1</td></tr>
+                <tr><td>\(B\)</td><td>7</td><td>23</td><td>1</td><td>17</td><td>21</td><td>12</td><td>14</td><td>28</td></tr>
+                <tr><td>\(C\)</td><td>12</td><td>14</td><td>28</td><td>1</td><td>2</td><td>10</td><td>17</td><td>13</td></tr>
+                <tr><td>\(F\)</td><td>19</td><td>21</td><td>15</td><td>13</td><td>5</td><td>27</td><td>15</td><td>13</td></tr>
+                <tr><td>\(I\)</td><td>13</td><td>9</td><td>28</td><td>24</td><td>1</td><td>9</td><td>28</td><td>24</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p>
+        For reproducibility and clarity, we also give the exact calculations for the products. Halo2 pins \(Z_{0} = 1\) for comparison against \(Z_{n}\). If the value for \(Z_{0}\) is not pinned then the telescope of the grand product to \(1\) has no significance.
+    </p>
+
+    $$Z_{0} = 1$$
+    $$Z_{1} = 1 \cdot \frac{5\cdot7\cdot12\cdot19\cdot13}{19\cdot21\cdot2\cdot5\cdot1} \equiv 26 \pmod{29}$$
+    $$Z_{2} = 26 \cdot \frac{27\cdot23\cdot14\cdot21\cdot9}{7\cdot12\cdot10\cdot27\cdot9} \equiv 15 \pmod{29}$$
+    $$Z_{3} = 15 \cdot \frac{2\cdot1\cdot28\cdot15\cdot28}{23\cdot14\cdot17\cdot15\cdot28} \equiv 25 \pmod{29}$$
+    $$Z_{4} = 25 \cdot \frac{10\cdot17\cdot1\cdot13\cdot24}{1\cdot28\cdot13\cdot13\cdot24} \equiv 1 \pmod{29}$$
+
+    <p>
+        Because \(Z_{4} = Z_{0} = 1\) the product reduces to \(1\), which only happens when the numerator and denominator agree i.e. the multisets are equal with high probability. If the multisets are probabilistically equal then the cells in each cycle hold the same value as required. The prover constructs the polynomial \(Z(X)\) that interpolates between the evaluation domain and the values \([1, 26, 15, 25]\). The prover commits to \(Z(X)\) and the verifier checks \(Z\) using the following constraints:
+    </p>
+
+    $$N(X) = \prod_{j}\bigl(v_j(X) + \beta \cdot \delta^{j}X + \gamma\bigr), \quad D(X) = \prod_{j}\bigl(v_j(X) + \beta \cdot \sigma_j(X) + \gamma\bigr)$$
+    $$G_{1}(X) = L_{0}(X) \cdot (1-Z(X)); \quad \forall X \in \Omega$$
+    $$G_{2}(X) = Z(\omega X) \cdot D(X) - N(X) \cdot Z(X); \quad \forall X \in \Omega$$
+
+    <p>
+        The polynomial \(L_{0}(X)\) interpolates between the points on the evaluation domain and the values \([1, 0, 0, 0]\). It evaluates to \(1\) on the first row and \(0\) on all remaining rows. Thus, the constraint \(G_{1}(X)\) automatically evaluates to \(0\) on all rows except the first row, which enforces \(Z(\omega^{0}) = 1\). The constraint \(G_{2}(X)\) constrains \(Z(\omega X)\) to be equal to the product of the numerator \(N(X)\) and the previous value \(Z(X)\), divided by the denominator \(D(X)\)<sup id="fnref1"><a href="#fn1">1</a></sup>.
+    </p>
+
+    <h3>6. Checking All Constraints at One Point</h3>
+
+    <p>
+        The verifier does not learn the tables shown above to check the copy constraints and the permutation argument. To succinctly verify the constraints, the verifier checks the evaluation of a polynomial that encodes all constraints at a single challenge point.
+    </p>
+
+    <p>
+        Any polynomial that evaluates to \(0\) on all points of the evaluation domain \(\Omega\) must be divisible by the vanishing polynomial \(t(X) = X^{n}-1\). To take advantage of this property, Halo2 combines all the constraints into a single linear combination using the powers of a challenge point \(y\):
+    </p>
+
+    $$h(X) = \frac{G_{0}(X) + y \cdot G_{1}(X) + \cdots + y^{i} \cdot G_{i}(X) + \cdots}{t(X)}$$
+
+    <p>
+        If the linear combination of all the gate polynomials holds i.e. evaluates to \(0\) on all points of \(\Omega\), then all the constraints hold with high probability. On the other hand, if a constraint is not met, then \(h(X) \cdot t(X) \neq \text{numerator}(X)\) with high probability.
+    </p>
+
+    <h3>7. Putting it All Together</h3>
+
+    <p>
+        The copy constraints \(G_{1}, G_{2}\) need to hold on \(\Omega\), but together they enforce the entire permutation argument. On the last row \(X = \omega^{3}\) and \(Z(X\omega) = Z(\omega^{4}) =  Z(1) = 1\), which was pinned by \(G_{1}\). Chaining \(G_{2}\) over all \(n\) rows gives
+    </p>
+
+    $$Z(1) = Z(1)\cdot\frac{\prod_{i} N(\omega^{i})}{\prod_{i} D(\omega^{i})} \quad\Longrightarrow\quad \prod_{i} N(\omega^{i}) = \prod_{i} D(\omega^{i}).$$
+
+    <p>
+        In this numerical example, the numerator and denominator products both equal \(21\). The verifier checks all of this from a single point, with the protocol using the following ordered steps:
+    </p>
+
+    <ol>
+        <li>The prover computes and commits to \(A(X), B(X), C(X)\) and receives \(\beta, \gamma\) from the verifier.</li>
+        <li>The prover computes and commits to \(Z(X)\) and receives \(y\) from the verifier.</li>
+        <li>The prover computes and commits to \(h(X)\) and receives a random point \(x\).</li>
+        <li>The prover opens \(A(X), B(X), C(X), Z(X), F(X), S(X), \sigma_{j}(X)\), and \(h(X)\) at \(x\) and \(Z(X)\) at \(\omega X\). The openings are paired with the \(\textit{multipoint argument}\) which proves that each value matches its commitment.</li>
+        <li>The verifier checks the opening proofs and computes \(L_0(x)\), \(t(x), I(X)\), and \(\delta^{j}x\) itself, then checks
+            \(G_0(x) + y\,G_1(x) + y^{2}G_2(x) = h(x)\,t(x).\)</li>
+    </ol>
+
+    <p>
+        The verifier never receives \(G_{0}, G_{1}\), or \(G_{2}\) as polynomials. Instead, the verifier knows the equation for each constraint from the verifying key. The verifier can check these equations using the \(\textit{openings}\) from the prover.
+    </p>
+
+    <h3>8. Why a Probabilistic Check is Sufficient</h3>
+
+    <p>
+        To understand why a probabilistic check, using only \(1\) point is sufficient, we rely on the Schwartz-Zippel Lemma:
+    </p>
+
+    <p>
+        Let \(p(x_{1}, x_{2}, \cdots, x_{n})\) be a nonzero polynomial of \(n\) variables with some degree \(d\). Let \(S\) be a finite set of numbers with at least \(d\) elements. If we choose a random \(\alpha_{0}, \alpha_{1}, \cdots, \alpha_{n-1}\) from \(S\),
+    </p>
+
+    $$Pr[p(\alpha_{0}, \alpha_{1}, \cdots, \alpha_{n-1}) = 0] \leq \frac{d}{|S|}$$
+
+    <p>
+        For Halo2, this lemma dictates when it is safe to compare the equality of two polynomials by checking their evaluations. If a constraint is not met, then the verifier will catch this except with probability \(\frac{d}{|S|}\), which is negligible over a finite field of large prime order.
+    </p>
+
+    <hr>
+
+    <div class="footnotes">
+        <ol>
+            <li id="fn1">
+                Halo2 uses blinding rows so the wraparound technique cannot be used, but this small example demonstrates the core techniques and principles <a href="#fnref1">↩</a>
+            </li>
+        </ol>
+    </div>
+
+</body>
+</html>
